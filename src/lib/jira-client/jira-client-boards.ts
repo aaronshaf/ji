@@ -305,9 +305,10 @@ export class JiraClientBoards extends JiraClientBase {
     return uniqueBoards.sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  async getBoardConfiguration(
-    boardId: number,
-  ): Promise<{ columns: Array<{ name: string; statuses: Array<{ id: string; name: string }> }> }> {
+  async getBoardConfiguration(boardId: number): Promise<{
+    columns: Array<{ name: string; statuses: Array<{ id: string; name: string }> }>;
+    filter?: { id: string; query?: string };
+  }> {
     const url = `${this.config.jiraUrl}/rest/agile/1.0/board/${boardId}/configuration`;
 
     const response = await fetch(url, {
@@ -322,15 +323,46 @@ export class JiraClientBoards extends JiraClientBase {
 
     const data = (await response.json()) as {
       columnConfig?: { columns?: { name: string; statuses: { id: string; name: string }[] }[] };
+      filter?: { id: string; query?: string };
     };
+
+    // If we have a filter, fetch its JQL
+    let filterWithQuery = data.filter;
+    if (data.filter?.id) {
+      try {
+        const filterUrl = `${this.config.jiraUrl}/rest/api/3/filter/${data.filter.id}`;
+        const filterResponse = await fetch(filterUrl, {
+          method: 'GET',
+          headers: this.getHeaders(),
+        });
+        if (filterResponse.ok) {
+          const filterData = (await filterResponse.json()) as { jql?: string };
+          filterWithQuery = { ...data.filter, query: filterData.jql };
+          if (process.env.DEBUG) {
+            console.log('DEBUG: Board filter JQL:', filterData.jql);
+          }
+        }
+      } catch {
+        // Ignore filter fetch errors
+      }
+    }
+
     return {
       columns: data.columnConfig?.columns || [],
+      filter: filterWithQuery,
     };
   }
 
-  async getBoardIssues(boardId: number): Promise<Issue[]> {
-    // Simple version - just get first 50 issues to avoid timeout
-    const url = `${this.config.jiraUrl}/rest/agile/1.0/board/${boardId}/issue?maxResults=50`;
+  async getBoardIssues(boardId: number, options?: { jql?: string }): Promise<Issue[]> {
+    // Get issues from board, sorted by most recently updated
+    const params = new URLSearchParams({
+      maxResults: '50',
+      orderBy: '-updated', // Most recently updated first
+    });
+    if (options?.jql) {
+      params.append('jql', options.jql);
+    }
+    const url = `${this.config.jiraUrl}/rest/agile/1.0/board/${boardId}/issue?${params.toString()}`;
 
     const response = await fetch(url, {
       method: 'GET',

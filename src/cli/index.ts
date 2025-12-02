@@ -16,6 +16,7 @@ import { openCommand } from './commands/open.js';
 import { setup } from './commands/setup.js';
 // import { initializeSetup } from './commands/setup.js'; // Disabled due to TypeScript errors
 import { showSprint } from './commands/sprint.js';
+import { showKanban } from './commands/kanban.js';
 import { statusCommand } from './commands/status.js';
 
 // Get version from package.json
@@ -97,6 +98,42 @@ ${chalk.yellow('Options:')}
 ${chalk.yellow('Examples:')}
   ji sprint                 Show all active sprints
   ji sprint EVAL            Show active sprint for EVAL project
+`);
+}
+
+function showKanbanHelp() {
+  console.log(`
+${chalk.bold('ji kanban - Show Kanban board issues')}
+
+${chalk.yellow('Usage:')}
+  ji kanban [project-key] [options]
+
+${chalk.yellow('Description:')}
+  Shows issues on a Kanban board for a project. If no project is specified,
+  uses the default project from configuration.
+  By default, shows issues updated in last 14 days, grouped by column.
+
+${chalk.yellow('Options:')}
+  --since <time>            Show issues updated since (default: 14d)
+  --by-assignee             Group issues by assignee (workload view)
+  --column <name>           Filter to specific column (e.g., "In Progress")
+  --assignee <name>         Filter to specific assignee
+  --unassigned              Show only unassigned issues
+  --xml                     Show XML output for LLM parsing
+  --help                    Show this help message
+
+${chalk.yellow('Time Formats:')}
+  24h, 7d, 14d, 1w, 1m      Relative time (hours, days, weeks, months)
+  yesterday, week, month    Named periods
+  2024-01-15                Specific date
+  all                       Show all issues (no date filter)
+
+${chalk.yellow('Examples:')}
+  ji kanban                 Show Kanban board (last 14 days)
+  ji kanban PROJ            Show Kanban board for PROJ project
+  ji kanban --since 7d      Show issues from last 7 days
+  ji kanban --by-assignee   Show issues grouped by assignee (workload view)
+  ji kanban --column "In Progress"  Show only issues in "In Progress" column
 `);
 }
 
@@ -449,6 +486,7 @@ ${chalk.yellow('Issues:')}
 ${chalk.yellow('Boards & Sprints:')}
   ji board [project-key]               Show boards for a project
   ji sprint [project-key]              Show active sprint for a project
+  ji kanban [project-key]              Show Kanban board issues
 
 ${chalk.yellow('Configuration:')}
   ji config                            Discover available custom fields  
@@ -797,6 +835,59 @@ async function main() {
         // Find the first non-flag argument for project filter
         const sprintProjectFilter = subArgs.find((arg) => !arg.startsWith('--'));
         await showSprint(sprintProjectFilter, {
+          unassigned: args.includes('--unassigned'),
+          xml: args.includes('--xml'),
+        });
+        break;
+      }
+
+      case 'kanban': {
+        if (args.includes('--help')) {
+          showKanbanHelp();
+          process.exit(0);
+        }
+        // Find the first non-flag argument for project filter
+        const kanbanProjectFilter = subArgs.find((arg) => !arg.startsWith('--'));
+
+        // Parse value-based flags
+        let columnFilter: string | undefined;
+        const columnIndex = args.findIndex((arg) => arg.startsWith('--column'));
+        if (columnIndex !== -1) {
+          const columnArg = args[columnIndex];
+          if (columnArg.includes('=')) {
+            columnFilter = columnArg.split('=')[1];
+          } else if (columnIndex + 1 < args.length && !args[columnIndex + 1].startsWith('--')) {
+            columnFilter = args[columnIndex + 1];
+          }
+        }
+
+        let assigneeFilter: string | undefined;
+        const assigneeIndex = args.findIndex((arg) => arg.startsWith('--assignee'));
+        if (assigneeIndex !== -1) {
+          const assigneeArg = args[assigneeIndex];
+          if (assigneeArg.includes('=')) {
+            assigneeFilter = assigneeArg.split('=')[1];
+          } else if (assigneeIndex + 1 < args.length && !args[assigneeIndex + 1].startsWith('--')) {
+            assigneeFilter = args[assigneeIndex + 1];
+          }
+        }
+
+        let sinceFilter: string | undefined;
+        const sinceIndex = args.findIndex((arg) => arg.startsWith('--since'));
+        if (sinceIndex !== -1) {
+          const sinceArg = args[sinceIndex];
+          if (sinceArg.includes('=')) {
+            sinceFilter = sinceArg.split('=')[1];
+          } else if (sinceIndex + 1 < args.length && !args[sinceIndex + 1].startsWith('--')) {
+            sinceFilter = args[sinceIndex + 1];
+          }
+        }
+
+        await showKanban(kanbanProjectFilter, {
+          byAssignee: args.includes('--by-assignee'),
+          column: columnFilter,
+          assignee: assigneeFilter,
+          since: sinceFilter,
           unassigned: args.includes('--unassigned'),
           xml: args.includes('--xml'),
         });
